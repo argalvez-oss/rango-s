@@ -186,7 +186,7 @@ function plioBlock(p, check) {
     return { level: 0, name: PLIO_NOJUMP.name, rest: PLIO_NOJUMP.rest, target: 0, ex: ex.map(e => ({ ...e })) };
   }
   let lv = S.plio.level;
-  if ((p.issues || []).includes('rodilla')) lv = 1;
+  if ((p.issues || []).includes('rodilla') || p.age < 18) lv = 1;
   const L = PLIO[lv];
   const ramp = Math.min(1, S.plio.sessions / 6);
   let target = L.contacts[0] + (L.contacts[1] - L.contacts[0]) * ramp;
@@ -577,6 +577,7 @@ function renderAnalysis() {
       <div class="win"><div class="tag">Tu semana</div>${weekStrip(plan, false)}</div>
       <div class="grid2" style="margin-top:10px"><div class="win"><div class="tag">Agua</div><div class="kcal num" style="font-size:30px">${f1(n.waterL)} L</div><div class="small">${n.glasses} vasos de 250 ml</div></div>
         <div class="win"><div class="tag">Rango inicial</div><div class="row">${hexBadge('E', 44, false)}<div class="small">Haz tus pruebas para medir tu punto de partida.</div></div></div></div>
+      ${p.age < 18 ? `<div class="banner" style="margin-top:10px">${icon('warn')}<div>Tienes menos de 18 años: este plan está pensado para adultos. Entrena con supervisión de un entrenador; la pliometría se queda en nivel 1.</div></div>` : ''}
       ${(p.parq || []).length ? `<div class="banner red" style="margin-top:12px">${icon('warn')}<div>Marcaste ${p.parq.length} punto(s) en la revisión de salud. Consulta con un médico antes de empezar a entrenar fuerte.</div></div>` : ''}
     </div>
     <div class="foot"><button class="btn" data-a="obDone">Entrar al Sistema</button></div></section>`;
@@ -617,6 +618,7 @@ function scrHome() {
   return `
   <div class="top"><div><div class="brand">RANGO <b>S</b></div><div class="h1" style="margin-top:4px">${esc(p.nick)}</div></div>
     <div class="row">${sk ? `<div class="pill am" title="Racha">${icon('flame', '')}<span class="num">${sk}</span></div>` : ''}</div></div>
+  ${p.age < 18 ? `<div class="banner" style="margin-bottom:10px">${icon('warn')}<div>Tienes menos de 18 años: este plan está pensado para adultos. Entrena con supervisión de un entrenador; la pliometría se queda en nivel 1.</div></div>` : ''}
   ${(p.parq || []).length ? `<div class="banner red" style="margin-bottom:10px">${icon('warn')}<div>Recuerda consultar con un médico antes de entrenar fuerte.</div></div>` : ''}
   <div class="win hl"><div class="tag">Ventana de estado</div>
     <div class="status">${hexBadge(rk, 96)}<div>
@@ -793,6 +795,7 @@ function plioUnlockHtml() {
   const lv = S.plio.level, p = S.profile;
   if ((p.issues || []).includes('salto')) return `<p class="small" style="margin-top:8px">Marcaste que no puedes saltar: haces potencia sin impacto.</p>`;
   if ((p.issues || []).includes('rodilla')) return `<p class="small" style="margin-top:8px">Por tu molestia de rodilla, la pliometría se queda en nivel 1.</p>`;
+  if (p.age < 18) return `<p class="small" style="margin-top:8px">Por ser menor de 18, la pliometría se queda en nivel 1.</p>`;
   if (lv >= 3) return `<p class="small" style="margin-top:8px">Nivel máximo alcanzado.</p>`;
   const req = 8;
   if (S.plio.sessions < req) return `<p class="small" style="margin-top:8px">Nivel ${lv + 1} disponible tras ${req} sesiones con buena técnica (te faltan ${req - S.plio.sessions}).</p>`;
