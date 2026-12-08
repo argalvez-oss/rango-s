@@ -27,7 +27,7 @@ function daysBetween(a, b) { return Math.round((parseKey(b) - parseKey(a)) / 864
 
 const DEFAULT = () => ({
   v: 1, profile: null, xp: 0, rank: 'E', log: {}, tests: [], weights: [], water: {}, checkins: {},
-  prog: {}, plio: { level: 1, sessions: 0 }, ab: 0, start: dkey(), introSeen: false,
+  prog: {}, plio: { level: 1, sessions: 0 }, ab: 0, matches: [], noMatch: [], start: dkey(), introSeen: false,
 });
 let S = load();
 function load() {
@@ -94,48 +94,64 @@ function bmiLabel(bmi, whtr, trained) {
 /* =========================================================
    3. Plan semanal y sesiones
    ========================================================= */
-function weekPlan(p) {
-  const days = [];
-  const isF = p.football && p.matchDay != null && p.matchDay !== '';
-  const md = Number(p.matchDay);
-  for (let dow = 0; dow < 7; dow++) {
-    const off = isF ? (md - dow + 7) % 7 : null; // días que faltan para el partido
-    let type = p.trainDays.includes(dow) ? 'fuerza' : 'descanso';
-    let label = '';
-    if (isF) {
-      label = off === 0 ? 'PARTIDO' : off === 6 ? 'MD+1' : `MD−${off}`;
-      if (off === 0) type = 'partido';
-      else if (off === 6) type = 'recuperacion';
-      else if (off === 1) type = p.trainDays.includes(dow) ? 'activacion' : 'descanso';
-    }
-    days.push({ dow, type, off, label, plio: false, ab: null, nordic: false, cope: false, light: isF && off === 2 });
+/* Partidos: fechas confirmadas (S.matches) o el día habitual si esa semana no se confirmó.
+   S.noMatch guarda las semanas (domingo que las inicia) marcadas sin partido. */
+const weekStart = k => addDays(k, -((parseKey(k).getDay() + 6) % 7)); // semanas de lunes a domingo
+function matchesAround(k) {
+  const p = S.profile, out = new Set();
+  if (!p.football) return out;
+  for (let w = -7; w <= 14; w += 7) {
+    const ws = weekStart(addDays(k, w));
+    const explicit = (S.matches || []).filter(m => weekStart(m) === ws);
+    if (explicit.length) explicit.forEach(m => out.add(m));
+    else if (!(S.noMatch || []).includes(ws) && p.matchDay != null && p.matchDay !== '') out.add(addDays(ws, (Number(p.matchDay) + 6) % 7));
   }
-  // Pliometría: 1/semana en temporada, 2 en pretemporada o sin competencia, separadas ≥48 h
-  const plioOn = p.plio !== false;
-  const maxPlio = isF && p.phase === 'temporada' ? 1 : 2;
-  if (plioOn) {
+  return out;
+}
+const isConfirmed = k => (S.matches || []).includes(k);
+function weekPlan(p, anchor = dkey()) {
+  const ws = weekStart(anchor), M = matchesAround(anchor), isF = p.football;
+  const nMatchWeek = [...M].filter(m => weekStart(m) === ws).length;
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const key = addDays(ws, i), dow = parseKey(key).getDay();
+    let off = null;
+    if (isF) for (let i = 0; i <= 6; i++) if (M.has(addDays(key, i))) { off = i; break; }
+    const after = isF && M.has(addDays(key, -1));
+    let type = p.trainDays.includes(dow) ? 'fuerza' : 'descanso', label = '';
+    if (off === 0) { type = 'partido'; label = 'PARTIDO'; }
+    else if (after) { type = 'recuperacion'; label = 'MD+1'; }
+    else if (off === 1) { type = p.trainDays.includes(dow) ? 'activacion' : 'descanso'; label = 'MD−1'; }
+    else if (off != null) label = `MD−${off}`;
+    const est = off != null && !isConfirmed(addDays(key, off));
+    days.push({ i, key, dow, type, off, label, est, plio: false, ab: null, nordic: false, cope: false,
+      light: isF && (off === 2 || nMatchWeek >= 2), twoMatches: nMatchWeek >= 2 });
+  }
+  // Pliometría: 1/semana en temporada, 2 en pretemporada o sin competencia, separadas ≥48 h. Nada si hay 2 partidos.
+  const maxPlio = nMatchWeek >= 2 ? 0 : isF && p.phase === 'temporada' ? 1 : 2;
+  if (p.plio !== false && maxPlio) {
     let cands = days.filter(d => d.type === 'fuerza' && !d.light);
-    if (isF) cands.sort((a, b) => Math.abs(a.off - 4) - Math.abs(b.off - 4));
+    if (isF) cands.sort((a, b) => Math.abs((a.off ?? 4) - 4) - Math.abs((b.off ?? 4) - 4));
     const chosen = [];
     for (const c of cands) {
       if (chosen.length >= maxPlio) break;
-      if (chosen.every(x => { const g = Math.abs(x.dow - c.dow); return Math.min(g, 7 - g) >= 2; })) chosen.push(c);
+      if (chosen.every(x => Math.abs(x.i - c.i) >= 2)) chosen.push(c);
     }
     chosen.forEach(c => (c.plio = true));
   }
-  // Fuerza A/B alternada; nórdico en A, Copenhague en B
-  let i = 0, nord = 0, cope = 0;
+  // Fuerza A/B alternada; nórdico en A, Copenhague en B (nunca en MD−1)
+  let n = 0, nord = 0, cope = 0;
   const maxCope = isF && p.phase === 'pretemporada' ? 3 : isF ? 1 : 2;
   days.forEach(d => {
     if (d.type !== 'fuerza') return;
-    d.ab = i++ % 2 === 0 ? 'A' : 'B';
+    d.ab = n++ % 2 === 0 ? 'A' : 'B';
     if (d.ab === 'A' && nord < 2) { d.nordic = true; nord++; }
     if (d.ab === 'B' && cope < maxCope) { d.cope = true; cope++; }
   });
   if (isF && cope < maxCope) days.filter(d => d.type === 'fuerza' && !d.cope).slice(0, maxCope - cope).forEach(d => (d.cope = true));
   return days;
 }
-function dayOf(k) { return weekPlan(S.profile)[parseKey(k).getDay()]; }
+function dayOf(k) { return weekPlan(S.profile, k).find(d => d.key === k); }
 
 const TYPE = {
   fuerza: { n: 'Fuerza', ic: 'dumbbell' }, plio: { n: 'Fuerza + Pliometría', ic: 'bolt' },
@@ -483,7 +499,7 @@ const OB_STEPS = [
   { id: 'level', q: 'Tu nivel con las pesas', type: 'one', opts: [['principiante', 'Principiante', 'Menos de 6 meses entrenando fuerza'], ['intermedio', 'Intermedio', 'De 6 meses a 2 años'], ['avanzado', 'Avanzado', 'Más de 2 años entrenando en serio']] },
   { id: 'activity', q: 'Tu nivel de actividad', qd: 'Contando trabajo, fútbol y entrenamientos.', type: 'one', opts: [['sedentario', 'Sedentario', 'Poco movimiento en el día'], ['ligero', 'Ligeramente activo', '1–3 sesiones por semana'], ['moderado', 'Moderadamente activo', 'Fútbol 2 veces + partido, o 4–5 sesiones'], ['muy', 'Muy activo', '6–7 sesiones o trabajo físico']] },
   { id: 'football', q: '¿Juegas fútbol?', type: 'one', opts: [[true, 'Sí, juego', 'Activa el plan alrededor del partido'], [false, 'No por ahora']] },
-  { id: 'matchDay', q: '¿Qué día juegas el partido?', type: 'chips', single: true, opts: DOW_L.map((d, i) => [i, d]), when: p => p.football },
+  { id: 'matchDay', q: '¿Qué día juegas normalmente?', qd: 'Si un partido cae otro día, lo confirmas cada semana en Inicio.', type: 'chips', single: true, opts: DOW_L.map((d, i) => [i, d]), when: p => p.football },
   { id: 'phase', q: '¿En qué momento de la temporada estás?', type: 'one', opts: [['pretemporada', 'Pretemporada', '2 sesiones de pliometría por semana'], ['temporada', 'En temporada', '1 sesión por semana para no llegar cansado'], ['libre', 'Sin competencia', 'Puedo entrenar con más volumen']], when: p => p.football },
   { id: 'trainDays', q: 'Elige tus días de entrenamiento', qd: 'Además de tus prácticas con el equipo. Se recomiendan al menos 2.', type: 'chips', opts: DOW_L.map((d, i) => [i, d]) },
   { id: 'equipment', q: '¿A qué equipo tienes acceso?', type: 'one', opts: [['corporal', 'Solo peso corporal'], ['mancuernas', 'Mancuernas'], ['gimnasio', 'Gimnasio completo']] },
@@ -602,10 +618,10 @@ function tabs() {
 function weekStrip(plan, interactive = true) {
   const today = dkey(), td = new Date().getDay();
   return `<div class="week">${plan.map(d => {
-    const k = addDays(today, d.dow - td);
+    const k = d.key;
     const st = !interactive ? '' : S.log[k] ? 'done' : (k < today && d.type !== 'descanso' && daysBetween(S.start, k) >= 0) ? 'miss' : '';
     const t = d.type === 'fuerza' && d.plio ? 'plio' : d.type;
-    return `<div class="day ${d.dow === td && interactive ? 'today' : ''} ${st}" title="${DOW_L[d.dow]}: ${typeName(d)}"><div class="dn">${DOW[d.dow]}</div><div class="ic t-${t}">${st === 'done' ? icon('check') : icon(typeIc(d))}</div><div class="md">${d.label || (d.ab ? d.ab : '')}</div></div>`;
+    return `<div class="day ${k === today && interactive ? 'today' : ''} ${st}" title="${DOW_L[d.dow]}: ${typeName(d)}"><div class="dn">${DOW[d.dow]}</div><div class="ic t-${t}">${st === 'done' ? icon('check') : icon(typeIc(d))}</div><div class="md">${d.label ? d.label + (d.est ? '?' : '') : (d.ab ? d.ab : '')}</div></div>`;
   }).join('')}</div>`;
 }
 function scrHome() {
@@ -638,6 +654,7 @@ function scrHome() {
     ${done ? '<div style="height:14px"></div>' : `<div class="parts">${parts}</div>`}
     ${done ? `<button class="btn ghost" data-a="tab" data-v="mission">Ver resumen · +${done.xp} XP</button>` : `<button class="btn" data-a="startMission">${d.type === 'descanso' ? 'Ver misión secundaria' : 'Aceptar misión'}</button>`}
   </div>
+  ${p.football ? matchCard() : ''}
   <h2 class="h2">Tu semana</h2>
   <div class="win">${weekStrip(weekPlan(p))}</div>
   <h2 class="h2">Hoy</h2>
@@ -657,6 +674,38 @@ function missionDesc(d) {
   }[d.type];
 }
 
+/* ---------- Partido de la semana ---------- */
+const fmtDay = k => { const d = parseKey(k); return `${DOW_L[d.getDay()]} ${d.getDate()}`; };
+function weekMatches(k = dkey()) {
+  const ws = weekStart(k);
+  return [...matchesAround(k)].filter(m => weekStart(m) === ws).sort();
+}
+function matchCard() {
+  const k = dkey(), ws = weekStart(k), ms = weekMatches(k);
+  const none = (S.noMatch || []).includes(ws);
+  const conf = ms.filter(isConfirmed);
+  let title, body, cls = 'hl';
+  if (none) { title = 'Sin partido esta semana'; body = 'El plan reparte tus sesiones sin días de partido.'; cls = ''; }
+  else if (conf.length) { title = conf.map(fmtDay).join(' y '); body = conf.length > 1 ? 'Dos partidos: el Sistema quitó la pliometría y bajó el volumen.' : 'Partido confirmado. Tu plan ya está armado alrededor de esa fecha.'; cls = ''; }
+  else { title = ms.length ? `${fmtDay(ms[0])} (estimado)` : 'Sin fecha'; body = 'Cuando te confirmen el partido, regístralo para ajustar tu semana.'; }
+  return `<h2 class="h2">Partido de esta semana</h2>
+  <div class="win ${cls}"><div class="row between"><div><div class="tag ${conf.length ? '' : 'warn'}" style="margin-bottom:4px">${conf.length || none ? 'Confirmado' : 'Por confirmar'}</div>
+    <div class="h1" style="font-size:20px">${title}</div><div class="small" style="margin-top:4px">${body}</div></div></div>
+    <div style="height:12px"></div><button class="btn ${conf.length || none ? 'dark' : ''} sm" style="width:100%" data-a="matchSheet">${conf.length || none ? 'Cambiar' : 'Confirmar partido'}</button></div>`;
+}
+function matchSheet() {
+  const k = dkey(), ws = weekStart(k), end = addDays(ws, 13);
+  const up = (S.matches || []).filter(m => m >= k).sort();
+  openSheet(`<div class="tag">Partido</div><div class="h1">¿Cuándo juegas?</div>
+    <p class="sub" style="margin:8px 0 14px">Agrega la fecha que te confirmaron. Si hay dos partidos en la semana, agrega los dos.</p>
+    <label class="field"><span>Fecha del partido</span><input class="inp" type="date" id="mdate" min="${k}" max="${end}" value="${k}"></label>
+    <div class="err" id="merr"></div>
+    <button class="btn" data-a="matchAdd">Agregar partido</button>
+    ${up.length ? `<div class="h2">Partidos registrados</div>${up.map(m => `<div class="kv"><span>${fmtDay(m)}</span><button class="link" data-a="matchDel" data-v="${m}">Quitar</button></div>`).join('')}` : ''}
+    <div style="height:14px"></div>
+    <button class="btn ghost sm" style="width:100%" data-a="noMatch">${(S.noMatch || []).includes(ws) ? 'Sí hay partido esta semana' : 'No hay partido esta semana'}</button>`);
+}
+
 /* ---------- Misión (sesión guiada) ---------- */
 function scrMission() {
   const k = dkey(), logged = S.log[k];
@@ -673,6 +722,7 @@ function scrMission() {
   <div class="top"><div><div class="brand">MISIÓN · ${DOW_L[d.dow].toUpperCase()}</div><div class="h1" style="margin-top:4px">${m.type === 'descanso' ? 'Misión secundaria' : typeName({ ...d, type: m.type, plio: m.plio })}</div></div>
     <div class="pill num">${total} XP</div></div>
   ${warn}
+  ${d.twoMatches && m.type !== 'descanso' ? `<div class="banner" style="margin-bottom:10px">${icon('ball')}<div>Semana con dos partidos: sin pliometría y con menos series para que llegues fresco.</div></div>` : ''}
   ${m.type === 'descanso' ? `<div class="banner ok" style="margin-bottom:10px">${icon('moon')}<div>Hoy no toca entrenar. ¿Quieres entrenar igual? <button class="link" data-a="forceTrain">Hacer sesión de fuerza</button></div></div>` : ''}
   ${parts}
   <div style="height:16px"></div>
@@ -984,7 +1034,7 @@ function scrMe() {
     <div class="kv"><span>Objetivo</span><b>${lbl[p.goal]}</b></div>
     <div class="kv"><span>Nivel</span><b style="text-transform:capitalize">${p.level}</b></div>
     <div class="kv"><span>Equipo</span><b>${lbl[p.equipment]}</b></div>
-    ${p.football ? `<div class="kv"><span>Partido</span><b>${DOW_L[p.matchDay]} · ${lbl[p.phase]}</b></div>` : ''}
+    ${p.football ? `<div class="kv"><span>Partido habitual</span><b>${DOW_L[p.matchDay]} · ${lbl[p.phase]}</b></div>` : ''}
     <div class="kv"><span>Días de entrenamiento</span><b>${p.trainDays.slice().sort().map(d => DOW[d]).join(' ') || '—'}</b></div>
     <div class="kv"><span>Molestias</span><b>${(p.issues || []).length ? p.issues.join(', ') : 'Ninguna'}</b></div>
     <div style="height:12px"></div><button class="btn ghost" data-a="editProfile">Editar datos y plan</button></div>
@@ -1144,6 +1194,22 @@ const A = {
     const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `rango-s-respaldo-${dkey()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  },
+  matchSheet: () => matchSheet(),
+  matchAdd: () => {
+    const v = $('#mdate').value, k = dkey();
+    if (!v || v < k || v > addDays(weekStart(k), 13)) { $('#merr').textContent = 'Elige una fecha entre hoy y el domingo de la próxima semana.'; return; }
+    S.matches = [...new Set((S.matches || []).concat(v))].sort();
+    S.noMatch = (S.noMatch || []).filter(w => w !== weekStart(v));
+    save(); closeSheet(); UI.mission = null; render();
+    toast('Partido registrado', `${fmtDay(v)}. Tu semana se reorganizó.`);
+  },
+  matchDel: el => { S.matches = (S.matches || []).filter(m => m !== el.dataset.v); save(); UI.mission = null; matchSheet(); render(); },
+  noMatch: () => {
+    const ws = weekStart(dkey()), a = S.noMatch || [];
+    S.noMatch = a.includes(ws) ? a.filter(w => w !== ws) : a.concat(ws);
+    if (S.noMatch.includes(ws)) S.matches = (S.matches || []).filter(m => weekStart(m) !== ws);
+    save(); closeSheet(); UI.mission = null; render();
   },
   wipe: () => { if (confirm('Se borrará todo tu progreso de este dispositivo. No se puede deshacer. ¿Continuar?')) { localStorage.removeItem(KEY); S = DEFAULT(); UI.tab = 'home'; UI.mission = null; render(); } },
 };

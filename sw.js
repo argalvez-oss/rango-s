@@ -1,5 +1,5 @@
 // RANGO S — service worker: funciona sin internet después de la primera visita.
-const VERSION = 'rangos-v3';
+const VERSION = 'rangos-v4';
 const CORE = ['./', 'index.html', 'app.js', 'data.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
