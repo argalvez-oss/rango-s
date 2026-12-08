@@ -1,6 +1,6 @@
 // RANGO S — service worker: funciona sin internet después de la primera visita.
-const VERSION = 'rangos-v4';
-const CORE = ['./', 'index.html', 'app.js', 'data.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'rangos-v5';
+const CORE = ['./', 'index.html', 'app.js', 'data.js', 'guide.js', 'howto.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

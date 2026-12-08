@@ -372,6 +372,7 @@ const IC = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   warn: '<path d="M12 3 2 20h20zM12 10v4M12 17.5v.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
   cam: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -406,7 +407,24 @@ function openSheet(html) {
   s.addEventListener('click', e => { if (e.target === s) closeSheet(); });
   document.body.appendChild(s);
 }
-function closeSheet() { const s = $('#sheet'); if (s) s.remove(); if (UI.video) { URL.revokeObjectURL(UI.video); UI.video = null; } }
+function closeSheet() { const s = $('#sheet'); if (s) s.remove(); if (UI.video) { URL.revokeObjectURL(UI.video); UI.video = null; } if (UI.how) { UI.how.stop(); UI.how = null; } }
+
+/* ---------- Cómo se hace ---------- */
+const howBtn = n => howTo(n) ? `<button class="howb" data-a="how" data-v="${esc(n)}" aria-label="Ver cómo se hace: ${esc(n)}">${icon('play')}</button>` : '';
+function openHow(name) {
+  const g = howTo(name);
+  if (!g) return;
+  openSheet(`<div class="tag">Cómo se hace</div><div class="h1">${esc(name)}</div>
+    <div class="stage" id="hstage"></div>
+    <div class="hbar"><div class="hcap" id="hcap" aria-live="polite"></div>
+      <div class="seg hspd">${[[1, 'Normal'], [0.4, 'Lenta']].map(([v, t]) => `<button data-a="howSpd" data-v="${v}" class="${v === 1 ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+    <div class="h2">Paso a paso</div>
+    <ol class="steps">${g.p.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
+    ${g.e && g.e.length ? `<div class="h2">Evita</div><ul class="avoid">${g.e.map(t => `<li>${icon('close')}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
+    <p class="small" style="margin-top:16px">La figura es una guía del movimiento. Si algo duele, detente.</p>
+    <button class="btn" style="margin-top:14px" data-a="closeSheet">Entendido</button>`);
+  UI.how = playMotion($('#hstage'), g.m, { caption: $('#hcap'), hold: g.hold });
+}
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function particles(canvas, opts = {}) {
@@ -724,6 +742,7 @@ function scrMission() {
   ${warn}
   ${d.twoMatches && m.type !== 'descanso' ? `<div class="banner" style="margin-bottom:10px">${icon('ball')}<div>Semana con dos partidos: sin pliometría y con menos series para que llegues fresco.</div></div>` : ''}
   ${m.type === 'descanso' ? `<div class="banner ok" style="margin-bottom:10px">${icon('moon')}<div>Hoy no toca entrenar. ¿Quieres entrenar igual? <button class="link" data-a="forceTrain">Hacer sesión de fuerza</button></div></div>` : ''}
+  ${m.type !== 'descanso' ? `<p class="small howhint">Toca ${icon('play')} junto a un ejercicio para ver cómo se hace.</p>` : ''}
   ${parts}
   <div style="height:16px"></div>
   <button class="btn" data-a="finishMission">Completar misión</button>
@@ -736,14 +755,14 @@ function renderPart(pt, st) {
   let inner = '';
   if (pt.kind === 'check') {
     const groups = pt.id === 'warm' ? [1, 2, 3].map(g => pt.items.map((x, i) => [x, i]).filter(([x]) => x.p === g)).filter(g => g.length) : [pt.items.map((x, i) => [x, i])];
-    inner = groups.map((g, gi) => `${pt.id === 'warm' ? `<div class="small" style="margin:10px 0 2px;font-family:var(--disp);letter-spacing:.14em">PARTE ${g[0][0].p}</div>` : ''}${g.map(([x, i]) => `<div class="chkrow tap ${s[i] ? 'on' : ''}" data-a="chk" data-p="${pt.id}" data-i="${i}" role="checkbox" aria-checked="${!!s[i]}"><span class="bx"></span><span class="n">${x.n}</span><span class="d">${x.d || ''}</span></div>`).join('')}`).join('');
+    inner = groups.map((g, gi) => `${pt.id === 'warm' ? `<div class="small" style="margin:10px 0 2px;font-family:var(--disp);letter-spacing:.14em">PARTE ${g[0][0].p}</div>` : ''}${g.map(([x, i]) => `<div class="chkrow tap ${s[i] ? 'on' : ''}" data-a="chk" data-p="${pt.id}" data-i="${i}" role="checkbox" aria-checked="${!!s[i]}"><span class="bx"></span><span class="n">${x.n}</span><span class="d">${x.d || ''}</span>${howBtn(x.n)}</div>`).join('')}`).join('');
     if (pt.id === 'warm') inner += `<button class="link" style="margin-top:10px" data-a="chkAll" data-p="warm">Marcar todo el calentamiento</button>`;
   }
   if (pt.kind === 'plio') {
     const b = pt.block;
     const cont = b.ex.reduce((a, e, i) => a + (s[i] || 0) * e.r * e.c, 0);
     inner = `<div class="contacts">Contactos: <b class="num">${cont}</b> / ${b.target || '—'} · descanso ${b.rest} s entre series</div>` +
-      b.ex.map((e, i) => `<div class="ex"><div class="en">${e.n}</div><div class="ep">${e.s} × ${e.r}${e.c === 2 ? ' por lado' : ''}</div><div class="ec">${e.cue}</div>
+      b.ex.map((e, i) => `<div class="ex"><div class="enr"><div class="en">${e.n}</div>${howBtn(e.n)}</div><div class="ep">${e.s} × ${e.r}${e.c === 2 ? ' por lado' : ''}</div><div class="ec">${e.cue}</div>
       <div class="tapc">${Array.from({ length: e.s }, (_, j) => `<button class="${(s[i] || 0) > j ? 'on' : ''}" data-a="plioSet" data-i="${i}" data-j="${j}" data-rest="${b.rest}">Serie ${j + 1}</button>`).join('')}</div></div>`).join('') +
       `<div class="note">Calidad antes que cantidad: si el aterrizaje se vuelve ruidoso o pierdes la técnica, termina la serie.</div>`;
   }
@@ -751,7 +770,7 @@ function renderPart(pt, st) {
     inner = pt.exs.map((e, i) => {
       const rx = e.rx, sv = s[i] || (s[i] = { sets: [] });
       const unit = e.mode === 'time' ? 's' : 'rep';
-      return `<div class="ex"><div class="row between"><div class="en">${e.name}</div></div>
+      return `<div class="ex"><div class="enr"><div class="en">${e.name}</div>${howBtn(e.name)}</div>
         <div class="ep">${rx.sets} × ${rx.range[0]}–${rx.range[1]} ${unit} · ${rx.rir} en reserva · ${rx.rest} s</div>
         <div class="ec">${e.cue || ''}${e.ladder ? ` Variante ${e.idx + 1} de ${e.ladder.length}.` : ''}</div>
         <div class="sets">${Array.from({ length: rx.sets }, (_, j) => { const x = sv.sets[j] || {}; return `
@@ -765,7 +784,7 @@ function renderPart(pt, st) {
     }).join('') + `<div class="note">“En reserva” = repeticiones que aún podrías hacer con buena técnica. No llegues al fallo.</div>`;
   }
   if (pt.kind === 'prev') {
-    inner = pt.items.map((e, i) => `<div class="ex"><div class="en">${e.n}</div><div class="ep">${e.s} × ${e.r}</div><div class="ec">${e.cue}</div>
+    inner = pt.items.map((e, i) => `<div class="ex"><div class="enr"><div class="en">${e.n}</div>${howBtn(e.n)}</div><div class="ep">${e.s} × ${e.r}</div><div class="ec">${e.cue}</div>
       <div class="tapc">${Array.from({ length: e.s }, (_, j) => `<button class="${(s[i] || 0) > j ? 'on' : ''}" data-a="prevSet" data-i="${i}" data-j="${j}">Serie ${j + 1}</button>`).join('')}</div></div>`).join('');
   }
   const sub = pt.kind === 'str' ? `${pt.exs.length} ejercicios` : pt.kind === 'plio' ? `${pt.block.target ? pt.block.target + ' contactos' : 'sin impacto'}` : pt.kind === 'prev' ? pt.items.map(x => x.id === 'nordic' ? 'Nórdico' : 'Copenhague').join(' + ') : `${pt.items.length} ejercicios`;
@@ -1092,6 +1111,9 @@ function timerStop(keep) { if (UI.timer) clearTimeout(UI.timer.t); UI.timer = nu
    11. Acciones
    ========================================================= */
 const A = {
+  how: el => openHow(el.dataset.v),
+  closeSheet: () => closeSheet(),
+  howSpd: el => { if (UI.how) UI.how.speed(Number(el.dataset.v)); el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
   introNext: el => { const i = Number(el.dataset.i); if (i < INTRO.length - 1) renderIntro(i + 1); else { S.introSeen = true; save(); startOnboarding(); } },
   obBack: () => { if (UI.obI > 0) { UI.obI--; renderOb(); } else if (UI.obEdit) { UI.ob = null; render(); } else { S.introSeen = false; renderIntro(INTRO.length - 1); } },
   obNext: () => obNext(),
