@@ -98,14 +98,14 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--text)}
 .chip.match{border-color:var(--amber);color:var(--amber)}
 
 /* ---------- Onboarding ---------- */
-.ob{min-height:100dvh;display:flex;flex-direction:column;padding:calc(var(--sat) + 12px) 20px calc(var(--sab) + 20px)}
+.ob{height:100vh;height:100dvh;display:flex;flex-direction:column;padding:calc(var(--sat) + 12px) 20px calc(var(--sab) + 20px)}
 .ob .bar{display:flex;align-items:center;gap:12px;height:44px}
 .prog{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden}
 .prog i{display:block;height:100%;background:linear-gradient(90deg,var(--limeD),var(--lime));border-radius:3px;transition:width 420ms var(--ease);box-shadow:0 0 12px var(--lime)}
 .ob .q{font-family:var(--disp);font-weight:700;font-size:25px;text-align:center;margin:22px 0 6px;line-height:1.15}
 .ob .qd{text-align:center;color:var(--mute);font-size:14px;margin-bottom:20px}
-.ob .body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:4px 0 16px}
-.ob .foot{padding-top:10px}
+.ob .body{flex:1;min-height:0;-webkit-overflow-scrolling:touch;overflow-y:auto;overscroll-behavior:contain;padding:4px 0 16px}
+.ob .foot{padding-top:10px;flex:none;border-top:1px solid var(--line);margin:0 -20px;padding-left:20px;padding-right:20px;background:linear-gradient(180deg,rgba(5,14,9,.6),var(--bg))}
 .field{display:block;margin-bottom:14px}
 .field span{display:block;font-size:13px;color:var(--mute);margin:0 0 6px 2px}
 .inp{width:100%;min-height:54px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);padding:0 16px;outline:none;transition:border-color 160ms}
