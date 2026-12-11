@@ -373,6 +373,7 @@ const IC = {
   warn: '<path d="M12 3 2 20h20zM12 10v4M12 17.5v.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
   cam: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -407,7 +408,7 @@ function openSheet(html) {
   s.addEventListener('click', e => { if (e.target === s) closeSheet(); });
   document.body.appendChild(s);
 }
-function closeSheet() { const s = $('#sheet'); if (s) s.remove(); if (UI.video) { URL.revokeObjectURL(UI.video); UI.video = null; } if (UI.how) { UI.how.stop(); UI.how = null; } }
+function closeSheet() { const s = $('#sheet'); if (s) s.remove(); if (UI.video) { URL.revokeObjectURL(UI.video); UI.video = null; } if (UI.how) { UI.how.stop(); UI.how = null; } if (UI.work) workStop(); }
 
 /* ---------- Cómo se hace ---------- */
 const howBtn = n => howTo(n) ? `<button class="howb" data-a="how" data-v="${esc(n)}" aria-label="Ver cómo se hace: ${esc(n)}">${icon('play')}</button>` : '';
@@ -755,7 +756,7 @@ function renderPart(pt, st) {
   let inner = '';
   if (pt.kind === 'check') {
     const groups = pt.id === 'warm' ? [1, 2, 3].map(g => pt.items.map((x, i) => [x, i]).filter(([x]) => x.p === g)).filter(g => g.length) : [pt.items.map((x, i) => [x, i])];
-    inner = groups.map((g, gi) => `${pt.id === 'warm' ? `<div class="small" style="margin:10px 0 2px;font-family:var(--disp);letter-spacing:.14em">PARTE ${g[0][0].p}</div>` : ''}${g.map(([x, i]) => `<div class="chkrow tap ${s[i] ? 'on' : ''}" data-a="chk" data-p="${pt.id}" data-i="${i}" role="checkbox" aria-checked="${!!s[i]}"><span class="bx"></span><span class="n">${x.n}</span><span class="d">${x.d || ''}</span>${howBtn(x.n)}</div>`).join('')}`).join('');
+    inner = groups.map((g, gi) => `${pt.id === 'warm' ? `<div class="small" style="margin:10px 0 2px;font-family:var(--disp);letter-spacing:.14em">PARTE ${g[0][0].p}</div>` : ''}${g.map(([x, i]) => `<div class="chkrow tap ${s[i] ? 'on' : ''}" data-a="chk" data-p="${pt.id}" data-i="${i}" role="checkbox" aria-checked="${!!s[i]}"><span class="bx"></span><span class="n">${x.n}</span>${parseTimed(x.d) ? `<button class="d tmd" data-a="workChk" data-p="${pt.id}" data-i="${i}" aria-label="Cronómetro: ${esc(x.n)}">${icon('clock')}<span>${x.d}</span></button>` : `<span class="d">${x.d || ''}</span>`}${howBtn(x.n)}</div>`).join('')}`).join('');
     if (pt.id === 'warm') inner += `<button class="link" style="margin-top:10px" data-a="chkAll" data-p="warm">Marcar todo el calentamiento</button>`;
   }
   if (pt.kind === 'plio') {
@@ -773,6 +774,7 @@ function renderPart(pt, st) {
       return `<div class="ex"><div class="enr"><div class="en">${e.name}</div>${howBtn(e.name)}</div>
         <div class="ep">${rx.sets} × ${rx.range[0]}–${rx.range[1]} ${unit} · ${rx.rir} en reserva · ${rx.rest} s</div>
         <div class="ec">${e.cue || ''}${e.ladder ? ` Variante ${e.idx + 1} de ${e.ladder.length}.` : ''}</div>
+        ${e.mode === 'time' ? `<button class="tmb" data-a="workStr" data-i="${i}">${icon('clock')} Cronómetro${sideOf(e.name) ? ` · por ${sideOf(e.name)}` : ''}</button>` : ''}
         <div class="sets">${Array.from({ length: rx.sets }, (_, j) => { const x = sv.sets[j] || {}; return `
           <div class="set ${e.load ? '' : 'nokg'} ${x.ok ? 'on' : ''}">
             <span class="sn">${j + 1}</span>
@@ -1094,23 +1096,187 @@ function afterRender() {
    ========================================================= */
 function timerStart(sec) {
   timerStop(true);
-  UI.timer = { end: Date.now() + sec * 1000 };
+  CUE.unlock();
+  UI.timer = { end: Date.now() + sec * 1000, last: null };
   $('#timer').classList.add('show');
   const tick = () => {
     if (!UI.timer) return;
-    const left = Math.max(0, Math.round((UI.timer.end - Date.now()) / 1000));
+    const left = Math.max(0, Math.ceil((UI.timer.end - Date.now()) / 1000));
     $('#timerT').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-    if (left <= 0) { if (navigator.vibrate) navigator.vibrate([120, 80, 120]); toast('Descanso terminado', 'Siguiente serie.'); timerStop(); return; }
-    UI.timer.t = setTimeout(tick, 250);
+    if (left !== UI.timer.last) { UI.timer.last = left; CUE.count(left, Math.round((UI.timer.end - UI.timer.start) / 1000), 'Siguiente serie'); }
+    if (left <= 0) { toast('Descanso terminado', 'Siguiente serie.'); timerStop(); return; }
+    UI.timer.t = setTimeout(tick, 200);
   };
+  UI.timer.start = Date.now();
   tick();
 }
 function timerStop(keep) { if (UI.timer) clearTimeout(UI.timer.t); UI.timer = null; if (!keep) $('#timer').classList.remove('show'); }
+
+/* ---------- Avisos: voz, pitidos y vibración ---------- */
+const NUM_ES = ['cero', 'uno', 'dos', 'tres'];
+const CUE = {
+  ctx: null, voice: null,
+  // El audio solo se habilita después de un toque del usuario (requisito de los navegadores móviles)
+  unlock() {
+    try {
+      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    } catch (e) { /* sin audio */ }
+  },
+  beep(freq = 880, ms = 140, vol = 0.3) {
+    const c = this.ctx;
+    if (!c) return;
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+    o.connect(g); g.connect(c.destination);
+    o.start(t); o.stop(t + ms / 1000 + 0.03);
+  },
+  pickVoice() {
+    if (this.voice || !('speechSynthesis' in window)) return this.voice;
+    const vs = speechSynthesis.getVoices();
+    this.voice = vs.find(v => /^es[-_](EC|419|MX|CO|US|AR|PE|CL)/i.test(v.lang)) || vs.find(v => /^es/i.test(v.lang)) || null;
+    return this.voice;
+  },
+  say(text) {
+    if (!('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'es-ES'; u.rate = 1.08;
+    const v = this.pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; }
+    speechSynthesis.speak(u);
+  },
+  buzz(p) { if (navigator.vibrate) navigator.vibrate(p); },
+  // Se llama una vez por cada segundo que cambia de una cuenta regresiva
+  count(left, total, endWord) {
+    if (left === 10 && total >= 20) { this.beep(660, 120, 0.22); this.say('Quedan diez segundos'); }
+    else if (left >= 1 && left <= 3) { this.beep(880, 130); this.say(NUM_ES[left]); this.buzz(50); }
+    else if (left === 0) { this.beep(1320, 480, 0.35); if (endWord) this.say(endWord); this.buzz([220, 90, 220]); }
+  },
+};
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { CUE.voice = null; CUE.pickVoice(); };
+
+// Mantener la pantalla encendida mientras corre el cronómetro
+const AWAKE = {
+  lock: null,
+  async on() { try { if ('wakeLock' in navigator && !this.lock) { this.lock = await navigator.wakeLock.request('screen'); this.lock.addEventListener('release', () => { this.lock = null; }); } } catch (e) { /* no disponible */ } },
+  off() { if (this.lock) { this.lock.release().catch(() => {}); this.lock = null; } },
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && UI.work && UI.work.phase !== 'idle' && UI.work.phase !== 'done') AWAKE.on(); });
+
+/* ---------- Cronómetro de ejercicios por tiempo ---------- */
+// "3 × 20–30 s por lado" -> { sets: 3, lo: 20, hi: 30, side: 'lado' }
+function parseTimed(d) {
+  const m = /(\d+)\s*×\s*(\d+)(?:\s*[–-]\s*(\d+))?\s*s\b(?:\s*por\s+(lado|pierna|mano))?/.exec(d || '');
+  if (!m) return null;
+  return { sets: Number(m[1]), lo: Number(m[2]), hi: Number(m[3] || m[2]), side: m[4] || null };
+}
+const sideOf = name => /lateral/i.test(name) ? 'lado' : /una mano/i.test(name) ? 'mano' : null;
+const PREP = 5, SWITCH = 5;
+const durOpts = (lo, hi) => lo === hi ? [lo] : hi - lo >= 20 ? [lo, Math.round((lo + hi) / 10) * 5, hi] : [lo, hi];
+
+// cfg: { name, sets, lo, hi, side, done, rest, onSet(i, seg), onAll() }
+function openWork(cfg) {
+  const opts = durOpts(cfg.lo, cfg.hi);
+  const dur = UI.workDur && opts.includes(UI.workDur[cfg.name]) ? UI.workDur[cfg.name] : opts[0];
+  openSheet(`<div class="tag">${icon('clock')} Cronómetro</div><div class="h1">${esc(cfg.name)}</div>
+    <div class="wk">
+      <div class="wring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="bg"/><circle cx="60" cy="60" r="52" class="fg" id="wfg"/></svg>
+        <div class="wmid"><div class="wph" id="wph">Listo</div><div class="wt num" id="wt">${dur}</div><div class="wsd" id="wsd"></div></div></div>
+      <div class="wdots" id="wdots"></div>
+    </div>
+    <div id="wctl"></div>
+    <p class="small" style="margin-top:14px;text-align:center">Sube el volumen. La pantalla se queda encendida mientras corre el tiempo.</p>`);
+  UI.work = { cfg, opts, dur, set: Math.min(cfg.done || 0, cfg.sets), side: 0, phase: cfg.done >= cfg.sets ? 'done' : 'idle', end: 0, total: 0, last: null, t: null };
+  workPaint();
+}
+function workCtl() {
+  const w = UI.work, c = w.cfg;
+  if (w.phase === 'done') return `<button class="btn" data-a="closeSheet">${icon('check')} Listo</button>`;
+  if (w.phase === 'idle') return `${w.opts.length > 1 ? `<div class="small" style="margin:4px 2px 8px">Duración de cada serie</div><div class="seg">${w.opts.map(v => `<button data-a="workDur" data-v="${v}" class="${v === w.dur ? 'on' : ''}">${v} s</button>`).join('')}</div><div style="height:14px"></div>` : ''}
+    <button class="btn" data-a="workGo">${icon('play')} Iniciar serie ${w.set + 1} de ${c.sets}</button>
+    ${w.set > 0 ? `<button class="btn ghost sm" style="width:100%;margin-top:10px" data-a="workFinish">Terminar aquí</button>` : ''}`;
+  return `<button class="btn dark" data-a="workStop">Detener</button>`;
+}
+function workPaint() {
+  const w = UI.work;
+  if (!w || !$('#wctl')) return;
+  const c = w.cfg;
+  $('#wdots').innerHTML = Array.from({ length: c.sets }, (_, i) => `<i class="${i < w.set ? 'on' : i === w.set && w.phase !== 'idle' && w.phase !== 'done' ? 'cur' : ''}"></i>`).join('');
+  $('#wctl').innerHTML = workCtl();
+  const ph = { idle: w.set === 0 ? 'Listo' : 'Descansa y sigue', prep: 'Ponte en posición', run: '¡Aguanta!', switch: `Cambia de ${c.side}`, done: '¡Completado!' }[w.phase];
+  $('#wph').textContent = ph;
+  $('#wsd').textContent = c.side && (w.phase === 'run' || w.phase === 'switch' || w.phase === 'prep') ? `${c.side[0].toUpperCase() + c.side.slice(1)} ${w.side + 1} de 2` : `Serie ${Math.min(w.set + 1, c.sets)} de ${c.sets}`;
+  if (w.phase === 'idle' || w.phase === 'done') { $('#wt').textContent = w.phase === 'done' ? '✓' : w.dur; $('#wfg').style.strokeDashoffset = w.phase === 'done' ? 0 : 326.7; $('#wfg').classList.toggle('prep', false); }
+}
+function workPhase(phase, secs) {
+  const w = UI.work;
+  w.phase = phase; w.total = secs; w.end = Date.now() + secs * 1000; w.last = null;
+  workPaint();
+  $('#wfg').classList.toggle('prep', phase !== 'run');
+  if (phase === 'prep') CUE.say('Ponte en posición');
+  if (phase === 'switch') CUE.say(`Cambia de ${w.cfg.side}`);
+  clearInterval(w.t);
+  w.t = setInterval(workTick, 100);
+  workTick();
+}
+function workTick() {
+  const w = UI.work;
+  if (!w || !$('#wt')) { if (w) clearInterval(w.t); return; }
+  const msLeft = Math.max(0, w.end - Date.now());
+  const left = Math.ceil(msLeft / 1000);
+  $('#wt').textContent = left;
+  $('#wfg').style.strokeDashoffset = (326.7 * (1 - msLeft / (w.total * 1000))).toFixed(1);
+  if (left === w.last) return;
+  w.last = left;
+  const lastSide = !w.cfg.side || w.side === 1;
+  const endWord = w.phase === 'run' ? (lastSide ? (w.set + 1 >= w.cfg.sets ? '¡Tiempo! Terminaste' : '¡Tiempo!') : '') : '¡Ya!';
+  if (w.phase === 'run' && left === 0 && !lastSide) { CUE.beep(1320, 300); CUE.buzz([200, 80, 200]); }
+  else CUE.count(left, w.total, endWord);
+  if (left > 0) return;
+  clearInterval(w.t);
+  if (w.phase === 'prep' || w.phase === 'switch') return workPhase('run', w.dur);
+  if (w.cfg.side && w.side === 0) { w.side = 1; return workPhase('switch', SWITCH); }
+  // serie terminada
+  w.cfg.onSet && w.cfg.onSet(w.set, w.dur);
+  w.set++; w.side = 0;
+  if (w.set >= w.cfg.sets) { w.phase = 'done'; AWAKE.off(); w.cfg.onAll && w.cfg.onAll(); }
+  else { w.phase = 'idle'; AWAKE.off(); if (w.cfg.rest) timerStart(w.cfg.rest); }
+  workPaint();
+}
+function workStop() { if (UI.work) { clearInterval(UI.work.t); UI.work = null; } AWAKE.off(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 
 /* =========================================================
    11. Acciones
    ========================================================= */
 const A = {
+  workChk: el => {
+    CUE.unlock();
+    const p = el.dataset.p, i = Number(el.dataset.i), pt = UI.mission.m.parts.find(x => x.id === p), it = pt.items[i], t = parseTimed(it.d);
+    const s = UI.mission.st[p] || (UI.mission.st[p] = {});
+    openWork({ name: it.n, sets: t.sets, lo: t.lo, hi: t.hi, side: t.side, done: s[i] ? t.sets : 0,
+      onAll: () => { s[i] = true; UI.openPart = p; render(); toast('Sistema', `${it.n}: completado.`); } });
+  },
+  workStr: el => {
+    CUE.unlock();
+    const i = Number(el.dataset.i), ex = UI.mission.m.parts.find(pt => pt.kind === 'str').exs[i];
+    const st = UI.mission.st.str || (UI.mission.st.str = {}), sv = st[i] || (st[i] = { sets: [] });
+    const done = Array.from({ length: ex.rx.sets }, (_, j) => sv.sets[j] && sv.sets[j].ok).filter(Boolean).length;
+    openWork({ name: ex.name, sets: ex.rx.sets, lo: ex.rx.range[0], hi: ex.rx.range[1], side: sideOf(ex.name), done, rest: ex.rx.rest,
+      onSet: () => {
+        const j = Array.from({ length: ex.rx.sets }, (_, k) => k).find(k => !(sv.sets[k] && sv.sets[k].ok));
+        if (j == null) return;
+        const x = sv.sets[j] || (sv.sets[j] = {});
+        x.reps = UI.work.dur; x.ok = true; UI.openPart = 'str'; render();
+      } });
+  },
+  workDur: el => { const w = UI.work; w.dur = Number(el.dataset.v); (UI.workDur || (UI.workDur = {}))[w.cfg.name] = w.dur; workPaint(); },
+  workGo: () => { CUE.unlock(); timerStop(); AWAKE.on(); workPhase('prep', PREP); },
+  workStop: () => { const w = UI.work; clearInterval(w.t); w.phase = 'idle'; w.side = 0; AWAKE.off(); if ('speechSynthesis' in window) speechSynthesis.cancel(); workPaint(); },
+  workFinish: () => { const w = UI.work; w.phase = 'done'; if (w.cfg.onAll) w.cfg.onAll(); workPaint(); },
   how: el => openHow(el.dataset.v),
   closeSheet: () => closeSheet(),
   howSpd: el => { if (UI.how) UI.how.speed(Number(el.dataset.v)); el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
